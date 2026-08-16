@@ -229,4 +229,23 @@ fn removes_symlinks() {
     assert_exists(&link_target);
 }
 
+#[cfg(not(windows))]
+#[test]
+fn removes_directory_symlinks_without_following() {
+    let tempdir = TempDir::new().unwrap();
+    let root = tempdir.path().join("root");
+    let link_name = root.join("some_link");
+    let link_target = tempdir.path().join("target");
+    let target_child = link_target.join("child");
+    fs::create_dir(&root).unwrap();
+    fs::create_dir(&link_target).unwrap();
+    fs::File::create(&target_child).unwrap();
+    std::os::unix::fs::symlink(&link_target, &link_name).unwrap();
+
+    remove_dir_all::ensure_empty_dir(&root).unwrap();
+
+    assert_empty(&root);
+    assert_exists(&target_child);
+}
+
 // TODO: Should probably test readonly hard links...
