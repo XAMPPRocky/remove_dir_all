@@ -4,6 +4,10 @@
 
 ### Bug fixes
 
+- Unix: use directory-entry type metadata to unlink known non-directories
+  directly, avoiding an unnecessary `openat` for every regular file. This
+  prevents severe slowdowns when endpoint security software intercepts file
+  opens. (#89)
 - Unix: `open_dir_at` errors other than symlink-detection (`ELOOP`/`EMLINK`/
   `EFTYPE`) that indicate a non-directory entry — specifically `ENXIO` (returned
   when opening an `AF_UNIX` socket) and `ENOTDIR` (returned when `O_DIRECTORY`

@@ -32,6 +32,22 @@ pub(crate) fn default_parallel_mode() -> ParallelMode {
     return ParallelMode::Serial;
 }
 
+#[cfg(not(windows))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum EntryAction {
+    OpenDirectory,
+    Unlink,
+}
+
+#[cfg(not(windows))]
+fn entry_action(file_type_hint: Option<fs_at::FileTypeHint>) -> EntryAction {
+    if matches!(file_type_hint, Some(fs_at::FileTypeHint::NonDirectory)) {
+        EntryAction::Unlink
+    } else {
+        EntryAction::OpenDirectory
+    }
+}
+
 impl super::RemoveDir for std::fs::File {
     fn remove_dir_contents(&mut self, debug_root: Option<&Path>) -> Result<()> {
         // thunk over to the free version adding in the os-specific IO trait impl
@@ -137,6 +153,8 @@ fn scan_and_remove_entry_recursively<I: io::Io>(
     parallel: ParallelMode,
 ) -> Result<()> {
     let dir_entry = dir_entry?;
+    #[cfg(not(windows))]
+    let file_type_hint = dir_entry.file_type_hint();
     let name = dir_entry.name();
     if name == OsStr::new(".") || name == OsStr::new("..") {
         return Ok(());
@@ -178,13 +196,17 @@ fn scan_and_remove_entry_recursively<I: io::Io>(
         opts.read(true)
             .write(fs_at::OpenOptionsWriteMode::Write)
             .follow(false);
-        let child_result = opts.open_dir_at(dirfd, name);
+        let child_result = match entry_action(file_type_hint) {
+            EntryAction::OpenDirectory => Some(opts.open_dir_at(dirfd, name)),
+            EntryAction::Unlink => None,
+        };
         let is_dir = match child_result {
+            None => false,
             // Errors indicating a non-directory entry (symlink, FIFO, socket,
             // regular file with O_DIRECTORY, etc.) — fall through to unlink_at.
-            Err(e) if !I::is_not_dir_open_error(&e) => return Err(e),
-            Err(_) => false,
-            Ok(child_file) => {
+            Some(Err(e)) if !I::is_not_dir_open_error(&e) => return Err(e),
+            Some(Err(_)) => false,
+            Some(Ok(child_file)) => {
                 let metadata = child_file.metadata()?;
                 let is_dir = metadata.is_dir();
                 if is_dir {
@@ -215,4 +237,26 @@ fn scan_and_remove_entry_recursively<I: io::Io>(
     log::trace!("removed {}", dir_debug_root);
 
     Ok(())
+}
+
+#[cfg(all(test, not(windows)))]
+mod tests {
+    use super::{entry_action, EntryAction};
+
+    #[test]
+    fn known_non_directory_is_unlinked_without_opening() {
+        assert_eq!(
+            EntryAction::Unlink,
+            entry_action(Some(fs_at::FileTypeHint::NonDirectory))
+        );
+    }
+
+    #[test]
+    fn directory_and_missing_hints_are_opened_and_verified() {
+        assert_eq!(
+            EntryAction::OpenDirectory,
+            entry_action(Some(fs_at::FileTypeHint::Directory))
+        );
+        assert_eq!(EntryAction::OpenDirectory, entry_action(None));
+    }
 }
