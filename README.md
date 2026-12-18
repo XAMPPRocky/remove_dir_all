@@ -8,9 +8,9 @@
 
 Reliable and fast directory removal functions.
 
-* `remove_dir_all` - on non-Windows this is a re-export of
-  `std::fs::remove_dir_all`. For Windows an implementation that handles the
-  locking of directories that occurs when deleting directory trees rapidly.
+* `remove_dir_all` - removes a directory and all its children using the
+  crate's own implementation on Windows and Unix. It returns an error
+  when the supplied path is a symlink or another non-directory.
 
 * `remove_dir_contents` - as for `remove_dir_all` but does not delete the
   supplied root directory.
